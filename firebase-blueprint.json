@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "DccTask": {
+      "title": "DCC Counting Task",
+      "description": "Individual SKU item for Stockkeeper screening and Technical Audit SLoc reconciliation.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string", "maxLength": 100 },
+        "batchTitle": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 100 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "sloc": { "type": "string", "maxLength": 100 },
+        "systemQty": { "type": "number" },
+        "actualQty": { "type": "number" },
+        "variance": { "type": "number" },
+        "condition": { "type": "string", "enum": ["Match", "Unmatch", "Surplus", "Minus", "Bad Evidence", ""] },
+        "reportCategory": { "type": "string", "enum": ["Good", "LDP", "LBH", "Lainnya", ""] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Belum", "Sudah"] },
+        "taStatus": { "type": "string", "enum": ["Pending", "Approved", "Flagged"] },
+        "taNotes": { "type": "string", "maxLength": 1000 },
+        "screenedBy": { "type": "string", "maxLength": 100 },
+        "screenedByName": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sku", "sloc", "systemQty", "status"]
+    },
+    "DccBatch": {
+      "title": "Task Batch",
+      "description": "Collection of tasks imported from Excel or PDF documents by Leader.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileType": { "type": "string", "maxLength": 50 },
+        "totalItems": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 100 },
+        "uploadedByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "totalItems", "uploadedBy"]
+    },
+    "ActivityNotification": {
+      "title": "System Notification",
+      "description": "Real-time activity log and audit alert notification.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "maxLength": 50 },
+        "sku": { "type": "string", "maxLength": 100 },
+        "actor": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "type"]
+    }
+  },
+  "firestore": {
+    "/dcc_tasks/{taskId}": {
+      "schema": "DccTask",
+      "description": "All counting and screening tasks across SLocs"
+    },
+    "/dcc_batches/{batchId}": {
+      "schema": "DccBatch",
+      "description": "Batches of tasks imported by Leaders"
+    },
+    "/dcc_notifications/{notificationId}": {
+      "schema": "ActivityNotification",
+      "description": "Real-time audit alerts and status change notifications"
+    }
+  }
+}

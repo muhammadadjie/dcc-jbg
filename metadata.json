@@ -1,0 +1,8 @@
+{
+  "name": "DCC TA SLoc Accuracy & Stock Opname",
+  "description": "Sistem Stock Opname & DCC Technical Audit real-time untuk akurasi SLoc, rekonsiliasi SKU list, screening Stockkeeper, dan validasi TA MSLTC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

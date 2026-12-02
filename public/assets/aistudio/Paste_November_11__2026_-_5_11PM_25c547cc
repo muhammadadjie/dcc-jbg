@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Manajemen DCC TA & Sloc</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Pustaka Eksternal untuk Parsing File -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script>
+        // Set worker file for pdf.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        
+        /* Custom Scrollbar for tables */
+        .table-container::-webkit-scrollbar { height: 8px; width: 8px; }
+        .table-container::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        .table-container::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .table-container::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Print Styles */
+        @media print {
+            body { background-color: white; }
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            #main-content { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+            .print-area { width: 100%; margin: 0; padding: 0; }
+            
+            /* Table formatting for print */
+            table { border-collapse: collapse; width: 100%; font-size: 10pt; }
+            th, td { border: 1px solid #000 !important; padding: 8px !important; text-align: left; }
+            th { background-color: #f3f4f6 !important; -webkit-print-color-adjust: exact; }
+            
+            /* Hide non-TA views during print */
+            #leaderView, #skView, #nav-tabs { display: none !important; }
+            #taView { display: block !important; }
+        }
+        
+        .print-only { display: none; }
+        
+        /* Modal Animation */
+        .modal-enter { animation: fadeIn 0.3s ease-out forwards; }
+        .modal-leave { animation: fadeOut 0.3s ease-in forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        @keyframes fadeOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.95); } }
+    </style>
+</head>
+<body class="text-gray-800 h-screen flex flex-col">
+
+    <!-- Navbar / Header (No-Print) -->
+    <header class="bg-blue-800 text-white shadow-md no-print z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex-shrink-0 flex items-center gap-2">
+                    <i class="fas fa-boxes text-2xl"></i>
+                    <span class="font-bold text-xl tracking-wide">DCC TA System</span>
+                </div>
+                <div class="text-sm font-medium bg-blue-700 px-3 py-1 rounded-full border border-blue-600">
+                    <i class="fas fa-circle text-green-400 text-xs mr-1 animate-pulse"></i> Online
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigation Tabs (No-Print) -->
+    <div class="bg-white border-b shadow-sm no-print z-10" id="nav-tabs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <nav class="-mb-px flex space-x-8" aria-label="Tabs">
+                <button onclick="switchView('leader')" id="tab-leader" class="border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors">
+                    <i class="fas fa-user-tie"></i> Leader
+                </button>
+                <button onclick="switchView('sk')" id="tab-sk" class="border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors">
+                    <i class="fas fa-people-carry-box"></i> Stockkeeper
+                </button>
+                <button onclick="switchView('ta')" id="tab-ta" class="border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 transition-colors">
+                    <i class="fas fa-clipboard-check"></i> Technical Audit / QA
+                </button>
+            </nav>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main id="main-content" class="flex-1 overflow-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        
+        <!-- ==================== LEADER VIEW ==================== -->
+        <div id="leaderView" class="hidden space-y-6">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                    <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-upload text-blue-600 mr-2"></i>Upload File Sku List</h2>
+                    <span class="text-xs text-gray-500 bg-gray-200 px-2 py-1 rounded">Excel, CSV, PDF</span>
+                </div>
+                <div class="p-6">
+                    <!-- Dropzone Area -->
+                    <div id="dropzone" onclick="document.getElementById('fileUpload').click()" class="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center hover:bg-blue-50 hover:border-blue-400 transition-colors cursor-pointer bg-gray-50/50">
+                        <input type="file" id="fileUpload" multiple accept=".xlsx, .xls, .csv, .pdf" class="hidden">
+                        <i class="fas fa-cloud-upload-alt text-5xl text-blue-500 mb-4"></i>
+                        <h3 class="text-gray-800 font-semibold text-lg">Klik atau Drag & Drop file di sini</h3>
+                        <p class="text-sm text-gray-500 mt-2">Mendukung file Excel (.xlsx, .xls, .csv) & PDF</p>
+                        <p class="text-xs text-gray-400 mt-1">Pastikan format kolom jelas (SKU, SLOC, QTY)</p>
+                    </div>
+
+                    <!-- Loading / Processing Status -->
+                    <div id="parseLoading" class="hidden mt-4 text-center text-blue-600 font-medium">
+                        <i class="fas fa-spinner fa-spin mr-2"></i>Sedang membaca file...
+                    </div>
+
+                    <!-- Preview Area -->
+                    <div id="previewArea" class="hidden mt-6 border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
+                            <h3 class="font-bold text-gray-700 text-sm"><i class="fas fa-table mr-2"></i>Preview Data Parsed</h3>
+                            <span id="previewCount" class="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded font-bold">0 Item</span>
+                        </div>
+                        <div class="max-h-60 overflow-y-auto table-container">
+                            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                                <thead class="bg-white sticky top-0 shadow-sm">
+                                    <tr>
+                                        <th class="px-4 py-2 text-left text-gray-500">SKU / Nama Barang</th>
+                                        <th class="px-4 py-2 text-left text-gray-500">SLOC</th>
+                                        <th class="px-4 py-2 text-right text-gray-500">System Qty</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="previewTableBody" class="bg-white divide-y divide-gray-100">
+                                    <!-- Preview rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="p-4 bg-gray-50 flex justify-end gap-3">
+                            <button onclick="clearPreview()" class="px-4 py-2 text-gray-600 bg-white border border-gray-300 hover:bg-gray-100 rounded-lg font-medium transition-colors text-sm">
+                                Batal
+                            </button>
+                            <button id="btnSubmitBatch" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg shadow-sm transition-colors flex items-center gap-2 text-sm">
+                                <i class="fas fa-paper-plane"></i> Sebarkan Tugas ke Stockkeeper
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Status for Leader -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex items-center">
+                    <div class="p-3 rounded-full bg-blue-100 text-blue-600 mr-4"><i class="fas fa-list fa-lg"></i></div>
+                    <div><p class="text-sm text-gray-500 font-medium">Total Task</p><p class="text-2xl font-bold text-gray-800" id="stat-total">0</p></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex items-center">
+                    <div class="p-3 rounded-full bg-yellow-100 text-yellow-600 mr-4"><i class="fas fa-clock fa-lg"></i></div>
+                    <div><p class="text-sm text-gray-500 font-medium">Belum Screening</p><p class="text-2xl font-bold text-gray-800" id="stat-pending">0</p></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex items-center">
+                    <div class="p-3 rounded-full bg-green-100 text-green-600 mr-4"><i class="fas fa-check-circle fa-lg"></i></div>
+                    <div><p class="text-sm text-gray-500 font-medium">Selesai Screening</p><p class="text-2xl font-bold text-gray-800" id="stat-done">0</p></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== STOCKKEEPER VIEW ==================== -->
+        <div id="skView" class="hidden space-y-6">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col h-full">
+                <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                    <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-tasks text-yellow-500 mr-2"></i>Task Screening Aktif</h2>
+                    <span class="bg-yellow-100 text-yellow-800 text-xs font-semibold px-2.5 py-0.5 rounded border border-yellow-200">Perlu Aksi</span>
+                </div>
+                <div class="p-0 overflow-hidden flex-1 table-container relative">
+                    <!-- Loading Overlay -->
+                    <div id="skLoading" class="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center hidden z-10">
+                        <i class="fas fa-spinner fa-spin text-blue-600 text-3xl"></i>
+                    </div>
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50 sticky top-0">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SKU</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SLOC</th>
+                                <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">System Qty</th>
+                                <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="skTableBody" class="bg-white divide-y divide-gray-200">
+                            <!-- Rows rendered via JS -->
+                        </tbody>
+                    </table>
+                    <div id="skEmptyState" class="hidden text-center py-12">
+                        <i class="fas fa-clipboard-check text-gray-300 text-5xl mb-4"></i>
+                        <p class="text-gray-500 text-lg">Semua SKU sudah di-screening. Kerja bagus!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TA / QA VIEW ==================== -->
+        <div id="taView" class="hidden space-y-6 print-area">
+            
+            <!-- Print Header -->
+            <div class="print-only text-center mb-6">
+                <h1 class="text-2xl font-bold uppercase border-b-2 border-black inline-block pb-1 mb-2">Laporan Hasil Counting (DCC / TA)</h1>
+                <p class="text-sm">Tanggal Cetak: <span id="printDate"></span></p>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex flex-col sm:flex-row justify-between items-center gap-4 no-print">
+                    <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-alt text-green-600 mr-2"></i>Laporan Keseluruhan</h2>
+                    
+                    <div class="flex items-center gap-3 w-full sm:w-auto">
+                        <div class="relative w-full sm:w-48">
+                            <select id="taFilter" onchange="renderTATable()" class="appearance-none w-full bg-white border border-gray-300 text-gray-700 py-2 pl-3 pr-8 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                                <option value="All">Semua Status</option>
+                                <option value="Sudah">Sudah Screening</option>
+                                <option value="Belum">Belum Screening</option>
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700">
+                                <i class="fas fa-chevron-down text-xs"></i>
+                            </div>
+                        </div>
+                        <button onclick="window.print()" class="bg-indigo-600 hover:bg-indigo-700 text-white py-2 px-4 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 flex-shrink-0 shadow-sm">
+                            <i class="fas fa-print"></i> Print PDF
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="p-0 overflow-x-auto table-container">
+                    <table class="min-w-full divide-y divide-gray-200 w-full text-sm">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 uppercase">SKU</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 uppercase">SLOC</th>
+                                <th class="px-4 py-3 text-right font-semibold text-gray-700 uppercase">Sys Qty</th>
+                                <th class="px-4 py-3 text-right font-semibold text-gray-700 uppercase bg-blue-50 print:bg-transparent">Act Qty</th>
+                                <th class="px-4 py-3 text-right font-semibold text-gray-700 uppercase bg-blue-50 print:bg-transparent">Selisih</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 uppercase">Kondisi</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 uppercase">Kategori</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 uppercase w-48">Keterangan</th>
+                                <th class="px-4 py-3 text-center font-semibold text-gray-700 uppercase no-print">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="taTableBody" class="bg-white divide-y divide-gray-200">
+                            <!-- Rows rendered via JS -->
+                        </tbody>
+                    </table>
+                    <div id="taEmptyState" class="hidden text-center py-8 no-print">
+                        <p class="text-gray-500">Tidak ada data ditemukan.</p>
+                    </div>
+                </div>
+                <!-- Summary section for print -->
+                 <div class="print-only p-4 border-t border-black mt-4 flex justify-end gap-12">
+                     <div class="text-center">
+                         <p class="mb-12">Disiapkan Oleh (Stockkeeper)</p>
+                         <p class="border-t border-black pt-1 px-4">(______________________)</p>
+                     </div>
+                     <div class="text-center">
+                         <p class="mb-12">Disetujui Oleh (TA / QA)</p>
+                         <p class="border-t border-black pt-1 px-4">(______________________)</p>
+                     </div>
+                 </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- ==================== MODALS ==================== -->
+    
+    <!-- SK Screening Modal -->
+    <div id="screeningModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50 no-print">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 transform transition-all modal-enter" id="screeningModalContent">
+            <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-blue-50 rounded-t-xl">
+                <h3 class="text-lg font-bold text-blue-800"><i class="fas fa-edit mr-2"></i>Input Screening Actual</h3>
+                <button onclick="closeScreeningModal()" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <i class="fas fa-times fa-lg"></i>
+                </button>
+            </div>
+            
+            <div class="p-6">
+                <!-- Info Box -->
+                <div class="bg-gray-50 rounded-lg p-3 mb-5 border border-gray-200 flex gap-4 text-sm">
+                    <div class="flex-1">
+                        <p class="text-gray-500 text-xs">SKU</p>
+                        <p class="font-semibold text-gray-800" id="mod-sku">-</p>
+                    </div>
+                    <div class="flex-1">
+                        <p class="text-gray-500 text-xs">SLOC</p>
+                        <p class="font-semibold text-gray-800" id="mod-sloc">-</p>
+                    </div>
+                    <div class="flex-1 text-right">
+                        <p class="text-gray-500 text-xs">System Qty</p>
+                        <p class="font-bold text-blue-600 text-lg" id="mod-sysqty">0</p>
+                    </div>
+                </div>
+
+                <form id="screeningForm" class="space-y-4">
+                    <input type="hidden" id="mod-id">
+                    <input type="hidden" id="mod-sysqty-val">
+
+                    <div class="flex items-center gap-4">
+                        <div class="flex-1">
+                            <label for="actualQty" class="block text-sm font-medium text-gray-700 mb-1">Actual Qty (Tersedia)</label>
+                            <input type="number" id="actualQty" required min="0" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-lg font-semibold">
+                        </div>
+                        <div class="w-32 bg-gray-100 rounded-lg p-2 text-center border border-gray-200 shadow-inner">
+                            <label class="block text-xs font-medium text-gray-500">Selisih</label>
+                            <span id="mod-variance" class="text-xl font-bold text-gray-700">-</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="condition" class="block text-sm font-medium text-gray-700 mb-1">Status Kondisi</label>
+                            <select id="condition" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                                <option value="" disabled selected>Pilih...</option>
+                                <option value="Match">Match</option>
+                                <option value="Unmatch">Unmatch</option>
+                                <option value="Surplus">Surplus (+)</option>
+                                <option value="Minus">Minus (-)</option>
+                                <option value="Bad Evidence">Bad Evidence</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="reportCategory" class="block text-sm font-medium text-gray-700 mb-1">Kategori Laporan</label>
+                            <select id="reportCategory" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                                <option value="" disabled selected>Pilih...</option>
+                                <option value="Good">Good (Aman / Sesuai)</option>
+                                <option value="LDP">LDP (Laporan Dalam Pencarian)</option>
+                                <option value="LBH">LBH (Laporan Barang Hilang)</option>
+                                <option value="Lainnya">Lainnya</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">Alasan / Keterangan</label>
+                        <textarea id="notes" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" placeholder="Masukkan detail konfirmasi..."></textarea>
+                    </div>
+
+                    <div class="pt-4 flex gap-3 justify-end border-t border-gray-100 mt-4">
+                        <button type="button" onclick="closeScreeningModal()" class="px-4 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">Batal</button>
+                        <button type="submit" id="btnSubmitScreening" class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium shadow-sm transition-colors flex items-center gap-2">
+                            <i class="fas fa-check"></i> Submit Screening
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Notification/Alert Modal -->
+    <div id="notifyModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50 no-print">
+        <div class="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full mx-4 text-center transform transition-all modal-enter">
+            <div id="notifyIcon" class="mb-4 text-4xl"></div>
+            <h3 id="notifyTitle" class="text-lg font-bold text-gray-800 mb-2"></h3>
+            <p id="notifyMessage" class="text-gray-600 mb-6 text-sm"></p>
+            <button onclick="closeNotifyModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded-lg transition-colors">Tutup</button>
+        </div>
+    </div>
+
+    <!-- Firebase Logic & App Scripts -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, updateDoc, doc, onSnapshot, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global Variables
+        let db, auth, currentUser, tasksUnsubscribe;
+        let allTasks = [];
+        let parsedTasks = []; // Untuk menampung data upload leader
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'dcc-ta-app';
+        let currentView = 'leader';
+
+        // Custom Notification Function
+        window.showNotification = function(type, title, message) {
+            const modal = document.getElementById('notifyModal');
+            const icon = document.getElementById('notifyIcon');
+            
+            if (type === 'success') {
+                icon.innerHTML = '<i class="fas fa-check-circle text-green-500"></i>';
+            } else if (type === 'error') {
+                icon.innerHTML = '<i class="fas fa-exclamation-circle text-red-500"></i>';
+            } else {
+                icon.innerHTML = '<i class="fas fa-info-circle text-blue-500"></i>';
+            }
+            
+            document.getElementById('notifyTitle').textContent = title;
+            document.getElementById('notifyMessage').textContent = message;
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.closeNotifyModal = function() {
+            const modal = document.getElementById('notifyModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        // UI View Switching
+        window.switchView = function(viewName) {
+            currentView = viewName;
+            const views = ['leader', 'sk', 'ta'];
+            
+            // Hide all, show target
+            views.forEach(v => {
+                document.getElementById(`${v}View`).classList.add('hidden');
+                
+                // Update tab styles
+                const tab = document.getElementById(`tab-${v}`);
+                if(tab) {
+                    if(v === viewName) {
+                        tab.classList.add('border-blue-500', 'text-blue-600');
+                        tab.classList.remove('border-transparent', 'text-gray-500', 'hover:text-gray-700');
+                    } else {
+                        tab.classList.remove('border-blue-500', 'text-blue-600');
+                        tab.classList.add('border-transparent', 'text-gray-500', 'hover:text-gray-700');
+                    }
+                }
+            });
+            
+            document.getElementById(`${viewName}View`).classList.remove('hidden');
+            
+            // Trigger specific renders based on view
+            if (viewName === 'sk') renderSKTable();
+            if (viewName === 'ta') renderTATable();
+        };
+
+        // Initialize App
+        async function initApp() {
+            try {
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+                    /* Fallback config logic if needed, but assuming valid environment */
+                };
+                
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Authentication Rule Requirement
+                const initialToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                
+                if (initialToken) {
+                    await signInWithCustomToken(auth, initialToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                
+                currentUser = auth.currentUser;
+                if (!currentUser) throw new Error("Authentication failed");
+
+                // Start listening to data
+                setupRealtimeListener();
+                
+                // Set initial view
+                switchView('leader');
+
+                // Set Print Date
+                const dateOpts = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute:'2-digit' };
+                document.getElementById('printDate').textContent = new Date().toLocaleDateString('id-ID', dateOpts);
+
+            } catch (error) {
+                console.error("Initialization error:", error);
+                showNotification('error', 'Koneksi Error', 'Gagal terhubung ke database. Silakan muat ulang halaman.');
+            }
+        }
+
+        // Realtime Data Fetching (Following Firebase Rules: collection query, no complex queries)
+        function setupRealtimeListener() {
+            if (!currentUser) return;
+
+            const collectionPath = collection(db, 'artifacts', appId, 'public', 'data', 'dcc_tasks');
+            
+            document.getElementById('skLoading').classList.remove('hidden');
+
+            tasksUnsubscribe = onSnapshot(collectionPath, 
+                (snapshot) => {
+                    allTasks = [];
+                    let doneCount = 0;
+                    let pendingCount = 0;
+
+                    snapshot.forEach((doc) => {
+                        const data = doc.data();
+                        allTasks.push({ id: doc.id, ...data });
+                        
+                        if(data.status === 'Sudah') doneCount++;
+                        else pendingCount++;
+                    });
+                    
+                    // Sort descending by timestamp (client side per rules)
+                    allTasks.sort((a, b) => {
+                        const timeA = a.timestamp ? a.timestamp.toMillis() : 0;
+                        const timeB = b.timestamp ? b.timestamp.toMillis() : 0;
+                        return timeB - timeA;
+                    });
+
+                    // Update Leader Stats
+                    document.getElementById('stat-total').textContent = allTasks.length;
+                    document.getElementById('stat-done').textContent = doneCount;
+                    document.getElementById('stat-pending').textContent = pendingCount;
+
+                    // Re-render active view
+                    if (currentView === 'sk') renderSKTable();
+                    if (currentView === 'ta') renderTATable();
+
+                    const skLoadingEl = document.getElementById('skLoading');
+                    if(skLoadingEl) skLoadingEl.classList.add('hidden');
+                },
+                (error) => {
+                    console.error("Listener error:", error);
+                    const skLoadingEl = document.getElementById('skLoading');
+                    if(skLoadingEl) skLoadingEl.classList.add('hidden');
+                    showNotification('error', 'Sync Error', 'Gagal menyinkronkan data.');
+                }
+            );
+        }
+
+        // --- Leader Logic (File Upload & Parsing) ---
+        const fileInput = document.getElementById('fileUpload');
+        const dropzone = document.getElementById('dropzone');
+
+        // Drag and drop styles
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('border-blue-500', 'bg-blue-50');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('border-blue-500', 'bg-blue-50');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('border-blue-500', 'bg-blue-50');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFiles(fileInput.files);
+            }
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) handleFiles(e.target.files);
+        });
+
+        async function handleFiles(files) {
+            document.getElementById('parseLoading').classList.remove('hidden');
+            document.getElementById('previewArea').classList.add('hidden');
+            parsedTasks = [];
+
+            try {
+                for (let i = 0; i < files.length; i++) {
+                    const file = files[i];
+                    if (file.name.toLowerCase().endsWith('.pdf')) {
+                        await parsePDF(file);
+                    } else {
+                        await parseExcel(file);
+                    }
+                }
+                renderPreview();
+            } catch (err) {
+                console.error("Parsing error:", err);
+                showNotification('error', 'Gagal Membaca File', 'Terjadi kesalahan saat memproses file dokumen.');
+            } finally {
+                document.getElementById('parseLoading').classList.add('hidden');
+                // Reset file input to allow re-uploading the same file if canceled
+                fileInput.value = ''; 
+            }
+        }
+
+        // Parse Excel/CSV menggunakan SheetJS
+        function parseExcel(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        const json = XLSX.utils.sheet_to_json(worksheet);
+
+                        json.forEach(row => {
+                            // Mencocokkan kolom secara dinamis dengan asumsi: SKU, Nama_Barang, SLoc, Qty_Sistem
+                            let sku = row['SKU'] || row['Nama_Barang'] || row['sku'] || row['Item'] || row['Nama Barang'];
+                            let sloc = row['SLoc'] || row['SLOC'] || row['sloc'] || row['Location'];
+                            let qty = row['Qty_Sistem'] || row['System Qty'] || row['Qty'] || row['qty'];
+
+                            if (sku !== undefined && sloc !== undefined && qty !== undefined) {
+                                parsedTasks.push({ 
+                                    sku: String(sku).trim(), 
+                                    sloc: String(sloc).trim(), 
+                                    systemQty: Number(qty) || 0 
+                                });
+                            }
+                        });
+                        resolve();
+                    } catch (err) { reject(err); }
+                };
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Parse PDF dasar mengekstrak pola teks (baris demi baris)
+        async function parsePDF(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                
+                // Mengelompokkan item berdasarkan koordinat Y (menggabungkan baris)
+                const items = textContent.items;
+                let currentY = -1;
+                let currentLine = [];
+                let lines = [];
+                
+                items.forEach(item => {
+                    if (Math.abs(item.transform[5] - currentY) > 5) {
+                        if (currentLine.length) lines.push(currentLine.join(' '));
+                        currentLine = [];
+                        currentY = item.transform[5];
+                    }
+                    if (item.str.trim() !== '') currentLine.push(item.str.trim());
+                });
+                if (currentLine.length) lines.push(currentLine.join(' '));
+                
+                // Analisis sederhana tiap baris (contoh format: [SKU Text...] [SLOC] [Number QTY])
+                lines.forEach(line => {
+                    const parts = line.trim().split(/\s+/);
+                    if (parts.length >= 3) {
+                        const potentialQty = parseInt(parts[parts.length - 1].replace(/,/g, ''));
+                        if (!isNaN(potentialQty)) {
+                            const sloc = parts[parts.length - 2];
+                            const sku = parts.slice(0, parts.length - 2).join(' ');
+                            
+                            // Validasi sederhana
+                            if(sku.length > 2 && sloc.length >= 2) {
+                                parsedTasks.push({ 
+                                    sku: sku, 
+                                    sloc: sloc, 
+                                    systemQty: potentialQty 
+                                });
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        function renderPreview() {
+            const tbody = document.getElementById('previewTableBody');
+            tbody.innerHTML = '';
+            
+            if (parsedTasks.length === 0) {
+                showNotification('info', 'Data Tidak Ditemukan', 'Format tabel dalam file tidak dikenali. Pastikan terdapat kolom SKU, SLOC, dan QTY.');
+                return;
+            }
+
+            document.getElementById('previewCount').textContent = `${parsedTasks.length} Item`;
+            document.getElementById('previewArea').classList.remove('hidden');
+
+            parsedTasks.forEach(task => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-gray-800">${escapeHtml(task.sku)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-gray-600 font-mono">${escapeHtml(task.sloc)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-right font-semibold">${task.systemQty}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        window.clearPreview = function() {
+            parsedTasks = [];
+            document.getElementById('previewArea').classList.add('hidden');
+        };
+
+        // Submit Batch to Firebase
+        document.getElementById('btnSubmitBatch').addEventListener('click', async () => {
+            if (!currentUser || parsedTasks.length === 0) return;
+
+            const btn = document.getElementById('btnSubmitBatch');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+
+            try {
+                // Menggunakan Firestore WriteBatch untuk efisiensi multiple document inserts
+                const batch = writeBatch(db);
+                const collectionPath = collection(db, 'artifacts', appId, 'public', 'data', 'dcc_tasks');
+                
+                parsedTasks.forEach(task => {
+                    const docRef = doc(collectionPath);
+                    batch.set(docRef, {
+                        sku: task.sku,
+                        sloc: task.sloc,
+                        systemQty: task.systemQty,
+                        actualQty: null,
+                        variance: null,
+                        condition: '',
+                        reportCategory: '',
+                        notes: '',
+                        status: 'Belum',
+                        createdBy: currentUser.uid,
+                        timestamp: serverTimestamp()
+                    });
+                });
+
+                await batch.commit();
+                
+                clearPreview();
+                showNotification('success', 'Tugas Disebar', `${parsedTasks.length} tugas berhasil dikirim ke Stockkeeper.`);
+            } catch (error) {
+                console.error("Batch add doc error:", error);
+                showNotification('error', 'Gagal', 'Tidak dapat mengirim tugas ke database.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-paper-plane"></i> Sebarkan Tugas ke Stockkeeper';
+            }
+        });
+
+        // --- Stockkeeper Logic ---
+        window.renderSKTable = function() {
+            const tbody = document.getElementById('skTableBody');
+            const emptyState = document.getElementById('skEmptyState');
+            tbody.innerHTML = '';
+            
+            const pendingTasks = allTasks.filter(t => t.status === 'Belum');
+
+            if (pendingTasks.length === 0) {
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                pendingTasks.forEach(task => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-blue-50 transition-colors group';
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 border-l-4 border-transparent group-hover:border-blue-500">${escapeHtml(task.sku)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">${escapeHtml(task.sloc)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-center font-semibold bg-gray-50">${task.systemQty}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                            <button onclick="openScreeningModal('${task.id}')" class="text-blue-600 hover:text-white border border-blue-600 hover:bg-blue-600 px-3 py-1.5 rounded transition-colors inline-flex items-center gap-1 shadow-sm">
+                                <i class="fas fa-search"></i> Screening
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+        };
+
+        window.openScreeningModal = function(taskId) {
+            const task = allTasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            document.getElementById('mod-id').value = task.id;
+            document.getElementById('mod-sku').textContent = task.sku;
+            document.getElementById('mod-sloc').textContent = task.sloc;
+            document.getElementById('mod-sysqty').textContent = task.systemQty;
+            document.getElementById('mod-sysqty-val').value = task.systemQty;
+            
+            // Reset form
+            document.getElementById('screeningForm').reset();
+            document.getElementById('mod-variance').textContent = '-';
+            document.getElementById('mod-variance').className = 'text-xl font-bold text-gray-700';
+
+            const modal = document.getElementById('screeningModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            setTimeout(() => document.getElementById('actualQty').focus(), 100);
+        };
+
+        window.closeScreeningModal = function() {
+            const modal = document.getElementById('screeningModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        // Real-time variance calculation
+        document.getElementById('actualQty').addEventListener('input', function(e) {
+            const act = parseInt(e.target.value);
+            const sys = parseInt(document.getElementById('mod-sysqty-val').value);
+            const varEl = document.getElementById('mod-variance');
+            
+            if (isNaN(act)) {
+                varEl.textContent = '-';
+                varEl.className = 'text-xl font-bold text-gray-700';
+                
+                // Auto-reset dropdowns if no value
+                document.getElementById('condition').value = '';
+                document.getElementById('reportCategory').value = '';
+                return;
+            }
+
+            const variance = act - sys;
+            varEl.textContent = variance > 0 ? `+${variance}` : variance;
+            
+            // Auto suggest condition & category
+            const conditionSel = document.getElementById('condition');
+            const categorySel = document.getElementById('reportCategory');
+
+            if (variance === 0) {
+                varEl.className = 'text-xl font-bold text-green-600';
+                conditionSel.value = 'Match';
+                categorySel.value = 'Good';
+            } else if (variance > 0) {
+                varEl.className = 'text-xl font-bold text-blue-600';
+                conditionSel.value = 'Surplus';
+                categorySel.value = ''; // Let user decide LDP/Lainnya
+            } else {
+                varEl.className = 'text-xl font-bold text-red-600';
+                conditionSel.value = 'Minus';
+                categorySel.value = 'LBH'; // Suggest hilang
+            }
+        });
+
+        document.getElementById('screeningForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser) return;
+
+            const btn = document.getElementById('btnSubmitScreening');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+
+            const id = document.getElementById('mod-id').value;
+            const actualQty = parseInt(document.getElementById('actualQty').value);
+            const systemQty = parseInt(document.getElementById('mod-sysqty-val').value);
+            const condition = document.getElementById('condition').value;
+            const reportCategory = document.getElementById('reportCategory').value;
+            const notes = document.getElementById('notes').value.trim();
+            const variance = actualQty - systemQty;
+
+            try {
+                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'dcc_tasks', id);
+                await updateDoc(docRef, {
+                    actualQty: actualQty,
+                    variance: variance,
+                    condition: condition,
+                    reportCategory: reportCategory,
+                    notes: notes,
+                    status: 'Sudah',
+                    screenedBy: currentUser.uid,
+                    screenedAt: serverTimestamp()
+                });
+                
+                closeScreeningModal();
+                showNotification('success', 'Berhasil', 'Data screening berhasil disimpan.');
+            } catch (error) {
+                console.error("Update error:", error);
+                showNotification('error', 'Gagal', 'Tidak dapat menyimpan data screening.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        });
+
+        // --- TA / QA Logic ---
+        window.renderTATable = function() {
+            const tbody = document.getElementById('taTableBody');
+            const emptyState = document.getElementById('taEmptyState');
+            const filterVal = document.getElementById('taFilter').value;
+            
+            tbody.innerHTML = '';
+            
+            // Client side filtering (Firebase Rule: no complex queries)
+            let filteredTasks = allTasks;
+            if (filterVal !== 'All') {
+                filteredTasks = allTasks.filter(t => t.status === filterVal);
+            }
+
+            if (filteredTasks.length === 0) {
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                
+                filteredTasks.forEach(task => {
+                    const isDone = task.status === 'Sudah';
+                    const varClass = isDone ? (task.variance > 0 ? 'text-blue-600 font-bold' : (task.variance < 0 ? 'text-red-600 font-bold' : 'text-green-600 font-bold')) : 'text-gray-400';
+                    const varText = isDone ? (task.variance > 0 ? `+${task.variance}` : task.variance) : '-';
+                    
+                    const statusBadge = isDone 
+                        ? '<span class="bg-green-100 text-green-800 text-xs px-2 py-1 rounded-full border border-green-200"><i class="fas fa-check mr-1"></i>Sudah</span>'
+                        : '<span class="bg-yellow-100 text-yellow-800 text-xs px-2 py-1 rounded-full border border-yellow-200"><i class="fas fa-clock mr-1"></i>Belum</span>';
+
+                    const condBadgeColor = task.condition === 'Match' ? 'text-green-600' : (task.condition === 'Unmatch' || task.condition === 'Minus' || task.condition === 'Bad Evidence' ? 'text-red-600' : 'text-blue-600');
+                    const catBadgeColor = task.reportCategory === 'Good' ? 'text-green-600' : 'text-yellow-700';
+
+                    const tr = document.createElement('tr');
+                    tr.className = isDone ? '' : 'bg-gray-50';
+                    tr.innerHTML = `
+                        <td class="px-4 py-3 text-sm font-medium text-gray-900 border-b border-gray-200">${escapeHtml(task.sku)}</td>
+                        <td class="px-4 py-3 text-sm text-gray-600 font-mono border-b border-gray-200">${escapeHtml(task.sloc)}</td>
+                        <td class="px-4 py-3 text-sm text-gray-900 text-right font-semibold border-b border-gray-200">${task.systemQty}</td>
+                        <td class="px-4 py-3 text-sm text-gray-900 text-right bg-blue-50/30 print:bg-transparent font-bold border-b border-gray-200">${isDone ? task.actualQty : '-'}</td>
+                        <td class="px-4 py-3 text-sm text-right bg-blue-50/30 print:bg-transparent border-b border-gray-200 ${varClass}">${varText}</td>
+                        <td class="px-4 py-3 text-sm font-medium border-b border-gray-200 ${condBadgeColor}">${isDone ? task.condition : '-'}</td>
+                        <td class="px-4 py-3 text-sm font-medium border-b border-gray-200 ${catBadgeColor}">${isDone ? task.reportCategory : '-'}</td>
+                        <td class="px-4 py-3 text-sm text-gray-600 border-b border-gray-200 truncate max-w-xs" title="${isDone ? escapeHtml(task.notes) : ''}">${isDone ? escapeHtml(task.notes) || '-' : '-'}</td>
+                        <td class="px-4 py-3 text-center no-print border-b border-gray-200">${statusBadge}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+        };
+
+        // Utility: escape HTML to prevent XSS
+        function escapeHtml(unsafe) {
+            if(!unsafe) return '';
+            return unsafe
+                 .toString()
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+
+        // Run Init
+        window.addEventListener('DOMContentLoaded', initApp);
+
+    </script>
+</body>
+</html>
